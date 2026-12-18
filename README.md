@@ -1,54 +1,61 @@
-# TP2 — EDO — S4 — Groupe [numéro]
+# TP 03 – Différences finies (MN2, 2iE, S4 2026–2027)
 
-Ce fichier est un modèle à adapter puis à nommer `README.md` dans votre dépôt.
+Poisson 1D, diffusion FTCS et propagation d'ondes en différences finies, sous Scilab.
 
-## Groupe et contributions
+## Membres du groupe 3
 
-| Membre | Identifiant GitHub | Contributions concrètes |
+| Membre | identifant github | Contribution |
 |---|---|---|
-| À compléter | À compléter | À compléter |
-| À compléter | À compléter | À compléter |
-| À compléter | À compléter | À compléter |
+| KABORE S Alice | 20100465 | Module ondes (Q11 à Q14), assemblage du fichier global, rapport |
+| NIKIEMA P A Kader | 202407779 | (Q1–Q4) |
+| OUEDRAOGO Awa | 20240998 | (Q5–Q9) |
 
-## Objectif
+## Version de Scilab
 
-Comparer Euler, Heun et RK4 puis choisir une méthode et un pas pour un modèle thermique.
+Version scilab 2025.1.0; 2027.0.0; 2026.1.0.
 
-## Dépôt
+## Contenu du dépôt
 
-- Lien du dépôt : à compléter.
-- Pour un dépôt privé : vérifier que les membres et l’enseignant ont effectivement accès.
-- Le rapport déposé sur Moodle donne le lien du commit final. Le ZIP remis correspond à ce commit.
+- `TP03_Q1_Q14_global.sce` : script complet (Poisson 1D, FTCS, ondes).
+- `TP03_rapport.tex` / `TP03_rapport.pdf` : rapport avec tableaux, figures et conclusion (Q10).
+- `TP03_resultats/` : résultats produits par le script.
+  - Figures : `fig1_convergence_poisson.png`, `fig2_profils_diffusion.png`, `fig3_stabilite_FTCS.png`, `fig4_convergence_FTCS.png`, `fig5_ondes_convergence_mode.png`, `fig6_ondes_impulsion.png`, `fig7_ondes_normes_stable_instable.png`.
+  - Tableaux CSV : `convergence_poisson.csv`, `convergence_FTCS_Q9.csv`, `historique_FTCS_stable_Q8.csv`, `historique_FTCS_instable_Q8.csv`, `convergence_ondes.csv`, `ondes_impulsion_x04.csv`, `normes_ondes_nu0.8.csv`, `normes_ondes_nu1.1.csv`.
 
-## Environnement et relance
+## Commande de relance
 
-- Version Scilab réellement utilisée : à compléter.
-- Placer les fichiers `.sci` et `.sce` dans le même dossier.
-- Ouvrir ce dossier dans Scilab, puis lancer :
+Dans la console Scilab, depuis le dossier contenant le script :
 
 ```scilab
-exec("TP_02_Application_Etudiant.sce", -1);
+exec("TP03_Q1_Q14_global.sce", -1)
 ```
 
-- Le script travaille dans son propre dossier. Décrire ici tout fichier ou dépendance ajouté.
-- Indiquer les sorties réellement produites et leur emplacement.
+Les figures et les CSV sont écrits dans `TP03_resultats/` (dossier `Documents` de l'utilisateur sous Windows, sinon dossier courant). Le chemin exact est affiché dans la console. Pour recompiler le rapport, copier les PNG à côté de `TP03_rapport.tex` puis lancer `pdflatex TP03_rapport.tex` (deux fois).
 
-## Vérifications effectuées
+## Fonctions principales
 
-Décrire les résultats des contrôles Q1/Q2, y compris le test dépendant du temps.
-Expliquer les valeurs NaN légitimes dans les ordres et les diagnostics de stabilité.
+- `poisson1d(N,source,alpha,beta)` : Poisson 1D, bords ajoutés une seule fois au second membre, résolution par `A\b`.
+- `chaleurFTCS(N,T,rcible,epsilon)` : schéma FTCS avec tableau `Unouveau` distinct, `m = ceil(T/(rcible*h^2))`, temps final exactement `T`.
+- `ondes1d(N,T,nucible,g)` : schéma saute-mouton, premier pas avec facteur 1/2, trois niveaux de temps distincts, refus d'une donnée incompatible avec les bords. Renvoie `[x,U,nu,H,dt,W]`.
 
-## Fichiers et résultats
+## Vérifications indépendantes
 
-Lister les scripts complétés, CSV et figures, avec leur rôle. Garder les fichiers
-lisibles dans GitHub : une archive seule ne permet pas de relire le code facilement.
+- Q1 : vérification à la main du système pour N = 4 ; solution (7/16, 3/4, 15/16).
+- Q2 : tests affine et quadratique, erreur < 1e-10 pour N = 4, 10, 20.
+- Q3–Q4 : rapport d'erreur qui tend vers 4, pente log-log proche de 2, comparaison à la prévision π²h²/12.
+- Q5 : valeur centrale 0,7656854249 après un pas.
+- Q6 : valeur centrale 0,36 au deuxième pas pour (0,0,1,0,0) ; comparaison à une mise à jour en place erronée.
+- Q8 : facteur d'amplification G₁₉ prévu avant la simulation.
+- Q11 : valeur centrale 0,81254834 pour N = 4, T = 0,2, νcible = 0,8 ; tests g = 0, bords nuls, taille de W, refus d'une donnée incompatible.
+- Q12 : comparaison à cos(πT) sin(πx).
+- Q13 : comparaison à la formule de d'Alembert, avec date de validité justifiée.
+- Q14 : amplification du mode 39 prévue par les racines de λ² − 2sλ + 1 = 0, puis comparée à la simulation.
 
-## Synthèse et limites
+## Hypothèses à connaître
 
-Résumer les méthodes comparées, le choix thermique et les limites. Renvoi au rapport
-de trois pages maximum déposé sur Moodle.
+- Le schéma des ondes est le schéma saute-mouton classique ; à confronter à l'exercice 7 du TD3.
+- L'impulsion compacte de Q13 est une bosse en cos² de demi-largeur 0,1, modifiable dans la fonction `bump`.
 
-## Sources et aides
+## Aide reçue
 
-Citer les documents utilisés et l’usage éventuel de l’IA. Distinguer le code fourni
-dans le kit et vos propres ajouts. Ne pas publier de mots de passe ou de documents du cours.
+Une IA (Claude, Anthropic) a été utilisée pour l'assistance à l'écriture du code du module ondes, l'assemblage du fichier global, la rédaction de ce README et la mise en forme LaTeX du rapport. Les calculs, vérifications et choix restent ceux du groupe.
