@@ -1,8 +1,9 @@
 // =====================================================================
 // TP 03 - Differences finies - MN2 - 2iE
-// Q1 a Q4 : Poisson 1D  -u'' = f sur [0,1], u(0)=alpha, u(1)=beta
-// Convention : N intervalles, h=1/N, x_i=i*h, N-1 inconnues interieures
-// Execution : exec("TP03_Q1_Q9_corrige.sce",-1)
+// FICHIER GLOBAL : Q1 a Q4 (Poisson 1D), Q5 a Q9 (diffusion FTCS),
+//                  Q11 a Q14 (ondes). Q10 = conclusion redigee a part.
+// Convention : N intervalles, h=1/N, x_i=i*h
+// Execution : exec("TP03_Q1_Q14_global.sce",-1)
 // =====================================================================
 clear; clc; clf();
 
@@ -356,4 +357,238 @@ csvWrite(H8a, outdir + "/historique_FTCS_stable_Q8.csv");
 csvWrite(H8b, outdir + "/historique_FTCS_instable_Q8.csv");
 
 mprintf("\nFin des questions Q1 a Q9.\n");
-winopen(pwd())
+
+
+// =====================================================================
+// =====================================================================
+//  MODULE ONDES : Q11 a Q14
+//  Equation : u_tt = c^2 u_xx, c = 1, x dans [0,1], bords fixes, vitesse initiale nulle
+//  Schema saute-mouton :
+//    U^{n+1}_i = 2U^n_i - U^{n-1}_i + nu^2 (U^n_{i-1} - 2U^n_i + U^n_{i+1}),  nu = dt/h
+//  Premier pas (vitesse nulle) :
+//    U^1_i = U^0_i + (1/2) nu^2 (U^0_{i-1} - 2U^0_i + U^0_{i+1})
+//  NB : verifier que cela correspond bien au schema de l exercice 7 du TD3.
+// =====================================================================
+// =====================================================================
+
+// ---------------------------------------------------------------------
+// Fonction ondes1d : a coller dans TP_03_Differences_finies_depart.sce
+// a la place du bloc TODO. Renvoie [x,U,nu,H,dt,W]
+//   H : (m+1)x2 = [temps, norme max] ; W : (N+1)x(m+1), tous les profils
+// ---------------------------------------------------------------------
+function [x,U,nu,H,dt,W]=ondes1d(N,T,nucible,g)
+    h = 1/N;
+    x = (0:N)'*h;
+    m = ceil(T/(nucible*h) - 1e-12);       // garde-fou : evite ceil(1.0000000000000002)=2
+    dt = T/m;
+    nu = dt/h;                              // vrai nombre de Courant
+
+    U0 = g(x);
+    if abs(U0(1))>1e-12 | abs(U0(N+1))>1e-12 then
+        error("Donnee initiale incompatible avec les bords nuls");
+    end
+
+    W = zeros(N+1, m+1);
+    H = zeros(m+1, 2);
+
+    Uold = U0;                              // niveau n-1
+    W(:,1) = Uold;  H(1,:) = [0, max(abs(Uold))];
+
+    Ucur = zeros(N+1,1);                    // niveau n (premier pas avec facteur 1/2)
+    Ucur(2:N) = Uold(2:N) + 0.5*nu^2*(Uold(1:N-1) - 2*Uold(2:N) + Uold(3:N+1));
+    W(:,2) = Ucur;  H(2,:) = [dt, max(abs(Ucur))];
+
+    for n = 2:m
+        Unew = zeros(N+1,1);                // niveau n+1 (bords restent nuls)
+        Unew(2:N) = 2*Ucur(2:N) - Uold(2:N) + nu^2*(Ucur(1:N-1) - 2*Ucur(2:N) + Ucur(3:N+1));
+        Uold = Ucur;  Ucur = Unew;
+        W(:,n+1) = Ucur;  H(n+1,:) = [n*dt, max(abs(Ucur))];
+    end
+    U = Ucur;
+endfunction
+
+// =====================================================================
+// Q11 : test independant, N=4, T=0.2, nucible=0.8, g=sin(pi x)
+// m = ceil(0.2/(0.8*0.25)) = 1  ->  centre = 1 + 0.32*(sqrt(2)-2) = 0.81254834...
+// =====================================================================
+mprintf("\n=== Q11 ===\n");
+deff("y=gsin(x)","y=sin(%pi*x)");
+deff("y=gzero(x)","y=0*x");
+
+[x,U,nu,H,dt,W] = ondes1d(4, 0.2, 0.8, gsin);
+mprintf("nu=%g | dt=%g | centre=%.8f (attendu 0.81254834)\n", nu, dt, U(3));
+mprintf("taille W = %d x %d (attendu %d x %d)\n", size(W,1), size(W,2), 5, size(H,1));
+mprintf("bords nuls a tous les temps : %d\n", bool2s(max(abs(W(1,:)))==0 & max(abs(W($,:)))==0));
+mprintf("temps final (derniere ligne de H) = %.12f (T=0.2)\n", H($,1));
+
+[x,U0,nu0,H0,dt0,W0] = ondes1d(4, 0.2, 0.8, gzero);
+mprintf("g=0 : norme max de la solution = %g (attendu 0)\n", max(abs(W0)));
+
+// Donnee incompatible : doit lever une erreur
+deff("y=gbad(x)","y=1+0*x");
+ierr = execstr("ondes1d(4,0.2,0.8,gbad)","errcatch");
+mprintf("donnee incompatible refusee : %d (attendu 1)\n", bool2s(ierr<>0));
+lasterror();
+
+// =====================================================================
+// Q12 : convergence, N=20,40,80, T=0.4, nucible=0.8
+// reference exacte : u(x,T) = cos(pi T) sin(pi x). Ordre attendu : ~2
+// =====================================================================
+mprintf("\n=== Q12 : convergence ===\n");
+T12 = 0.4;
+Ns12 = [20 40 80];
+T12tab = zeros(3,6);                        // N, h, dt, nu, Einf, p_N
+for k = 1:3
+    N = Ns12(k);
+    [x,U,nu,H,dt,W] = ondes1d(N, T12, 0.8, gsin);
+    E = max(abs(U - cos(%pi*T12)*sin(%pi*x)));
+    T12tab(k,:) = [N, 1/N, dt, nu, E, %nan];
+end
+T12tab(1,6) = log(T12tab(1,5)/T12tab(2,5))/log(2);
+T12tab(2,6) = log(T12tab(2,5)/T12tab(3,5))/log(2);   // p_80 non defini
+mprintf("   N      h          dt         nu        Einf        p_N\n");
+for k = 1:3
+    mprintf("%4d  %.5f  %.6f  %.4f  %.4e  %8.4f\n", T12tab(k,1),T12tab(k,2),T12tab(k,3),T12tab(k,4),T12tab(k,5),T12tab(k,6));
+end
+csvWrite(T12tab, outdir + "/convergence_ondes.csv");
+
+// Graphique log-log avec pente 2 de reference + profils du mode
+h12 = T12tab(:,2); E12 = T12tab(:,5);
+scf(11); clf();
+subplot(1,2,1);
+plot2d(h12, [E12 (E12(1)/h12(1)^2)*h12.^2], style=[2 1], logflag="ll");
+legend(["E_inf","pente 2 (reference)"], 2);
+xlabel("h"); ylabel("erreur max a T=0.4");
+title("Ondes : convergence (log-log)"); xgrid();
+
+// Profils du mode aux temps 0, 0.25, 0.5, 0.75 (temps atteints exactement, N=80)
+subplot(1,2,2);
+tt = [0 0.25 0.5 0.75]; coul = [1 2 3 5];
+xx = (0:80)'/80;
+for j = 1:4
+    if tt(j)==0 then
+        Uj = gsin(xx);
+    else
+        [xx,Uj,nuj,Hj,dtj,Wj] = ondes1d(80, tt(j), 0.8, gsin);
+        mprintf("t=%.2f : temps final atteint = %.12f, nu=%.4f\n", tt(j), Hj($,1), nuj);
+    end
+    plot2d(xx, Uj, style=coul(j));
+end
+plot2d(xx, cos(%pi*0.75)*sin(%pi*xx), style=-1);   // reference exacte a t=0.75 (marqueurs)
+legend(["t=0","t=0.25","t=0.5","t=0.75","exact t=0.75"], 1);
+xlabel("x"); ylabel("u"); title("Mode propre a plusieurs temps"); xgrid();
+xs2png(11, outdir + "/fig5_ondes_convergence_mode.png");
+
+// Pourquoi un dephasage est possible meme si le calcul est stable ?
+// Le schema est stable (nu<=1) mais dispersif : le mode k discret oscille a la pulsation w_h
+// donnee par sin(w_h dt/2) = nu sin(k pi h/2), differente de w = k pi.
+// L ecart de phase est en O(h^2) et croit avec le temps : stabilite (borne) != exactitude de phase.
+
+// =====================================================================
+// Q13 : deux fronts, impulsion compacte (HYPOTHESE : bosse en cos^2 de demi-largeur w)
+// A ADAPTER si l impulsion du TD3 est differente (triangle, creneau, etc.) :
+// il suffit de modifier la fonction bump.
+// d Alembert (c=1, v0=0) : u(x,t) = 1/2 [u0(x-t) + u0(x+t)], u0 prolongee par 0
+// =====================================================================
+mprintf("\n=== Q13 ===\n");
+function y=bump(x,x0,w)
+    y = zeros(size(x,1), size(x,2));
+    idx = find(abs(x-x0) < w);
+    y(idx) = cos(%pi*(x(idx)-x0)/(2*w)).^2;
+endfunction
+function y=dalembert(x,t,x0,w)
+    y = 0.5*(bump(x-t,x0,w) + bump(x+t,x0,w));
+endfunction
+
+w13 = 0.1; N13 = 200;
+deff("y=g13(x)","y=bump(x,0.5,0.1)");
+// Validite temporelle : la reference est valable tant que le support de u0 n a pas touche un bord,
+// c.-a-d. t < min(x0, 1-x0) - w
+mprintf("x0=0.5 : reference valable pour t < %.3f (donc OK jusqua 0.2)\n", min(0.5,1-0.5)-w13);
+
+scf(12); clf();
+t13 = [0 0.05 0.1 0.15 0.2];
+coul13 = [1 2 3 5 6];
+for j = 1:5
+    if t13(j)==0 then
+        xx = (0:N13)'/N13; Uj = g13(xx); nuj = %nan;
+    else
+        [xx,Uj,nuj,Hj,dtj,Wj] = ondes1d(N13, t13(j), 0.8, g13);
+    end
+    Ej = max(abs(Uj - dalembert(xx, t13(j), 0.5, w13)));
+    mprintf("t=%.2f | nu=%.4f | erreur max vs dAlembert = %.3e\n", t13(j), nuj, Ej);
+    plot2d(xx, Uj, style=coul13(j));
+end
+plot2d(xx, dalembert(xx,0.2,0.5,w13), style=-1);       // reference au dernier temps
+legend(["t=0","t=0.05","t=0.1","t=0.15","t=0.2","dAlembert t=0.2"], 1);
+xlabel("x"); ylabel("u"); title("Impulsion : deux fronts et reference de dAlembert"); xgrid();
+xs2png(12, outdir + "/fig6_ondes_impulsion.png");
+
+// Transfert : centre initial deplace a 0.4
+x0b = 0.4;
+deff("y=g13b(x)","y=bump(x,0.4,0.1)");
+tL = x0b - w13;            // le front GAUCHE touche x=0 en premier
+tR = (1-x0b) - w13;        // le front droit touche x=1 plus tard
+mprintf("\nx0=0.4 : front gauche touche x=0 a t=%.3f ; front droit touche x=1 a t=%.3f\n", tL, tR);
+mprintf("-> derniere date utilisable pour la reference simple : t < %.3f\n", tL);
+
+tc = [0.1 0.2 0.25 0.35];     // 0.35 > tL : la reference nest plus valable (reflexion)
+res13 = zeros(4,3);
+for j = 1:4
+    [xx,Uj,nuj,Hj,dtj,Wj] = ondes1d(N13, tc(j), 0.8, g13b);
+    Ej = max(abs(Uj - dalembert(xx, tc(j), x0b, w13)));
+    res13(j,:) = [tc(j), nuj, Ej];
+    note = "";
+    if tc(j) >= tL then note = "  <-- reference invalide (reflexion)"; end
+    mprintf("t=%.2f | erreur max vs dAlembert = %.3e%s\n", tc(j), Ej, note);
+end
+csvWrite(res13, outdir + "/ondes_impulsion_x04.csv");
+// Apres tL, il faut prolonger u0 en fonction impaire de periode 2 (reflexion avec changement de signe).
+
+// =====================================================================
+// Q14 : contre-exemple controle. N=40, T=1, g = sin(pi x) + 1e-6 sin(39 pi x)
+// Amplification du mode k : lambda^2 - 2 s lambda + 1 = 0, s = 1 - 2 nu^2 sin^2(k pi/(2N))
+// |s|<=1 : |lambda|=1 (stable) ; |s|>1 : une racine de module > 1 (instable)
+// =====================================================================
+mprintf("\n=== Q14 ===\n");
+N14 = 40; T14 = 1; k14 = 39;
+deff("y=g14(x)","y=sin(%pi*x)+1e-6*sin(39*%pi*x)");
+scf(13); clf();
+coul14 = [2 5];
+cibles = [0.8 1.1];
+leg = [];
+for j = 1:2
+    [x,U,nu,H,dt,W] = ondes1d(N14, T14, cibles(j), g14);
+    m = size(H,1)-1;
+    s = 1 - 2*nu^2*sin(k14*%pi/(2*N14))^2;
+    lam = s + [1 -1]*sqrt(s^2 - 1 + 0*%i);          // racines (complexes si |s|<1)
+    rho = max(abs(lam));
+    mprintf("nucible=%.1f | m=%d | nu reel=%.4f | s=%.4f | |lambda|max=%.4f | amplification predite 1e-6*rho^m = %.3e | norme max finale = %.3e\n", ..
+            cibles(j), m, nu, s, rho, 1e-6*rho^m, H($,2));
+    plot2d(H(:,1), H(:,2), style=coul14(j), logflag="nl");
+    leg = [leg, "nu cible " + string(cibles(j)) + " (nu reel " + string(round(nu*1e4)/1e4) + ")"];
+    csvWrite(H, outdir + "/normes_ondes_nu" + string(cibles(j)) + ".csv");
+    if j==2 then xinst = x; end
+end
+// Reference continue bornee : max_x |cos(pi t) sin(pi x) + 1e-6 cos(39 pi t) sin(39 pi x)| <= 1 + 1e-6
+tr = linspace(0, T14, 400)';
+Href = zeros(400,1);
+for n = 1:400
+    Href(n) = max(abs(cos(%pi*tr(n))*sin(%pi*xinst) + 1e-6*cos(k14*%pi*tr(n))*sin(k14*%pi*xinst)));
+end
+plot2d(tr, Href, style=1, logflag="nl");
+leg = [leg, "reference continue (bornee)"];
+legend(leg, 2);
+xlabel("t"); ylabel("norme max (echelle log)");
+title("Ondes : calcul stable vs instable (nu>1 = contre-exemple a conserver)");
+xgrid();
+xs2png(13, outdir + "/fig7_ondes_normes_stable_instable.png");
+
+// Rappel : un deplacement negatif ou une norme oscillante ne prouve pas l instabilite
+// (la solution exacte oscille). L instabilite se lit dans la croissance exponentielle
+// de la norme au-dessus de la borne continue 1+1e-6, conforme a rho^m predit.
+
+mprintf("\nFin des questions Q1 a Q14. Resultats dans : %s\n", outdir);
+if getos() == "Windows" then
+    winopen(outdir);
+end
